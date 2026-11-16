@@ -1,0 +1,85 @@
+{
+  "duration_api_ms": 20873,
+  "stop_reason": "end_turn",
+  "session_id": "6549596d-c89b-4b8e-b4be-a56ff01d608d",
+  "total_cost_usd": 0.14033869999999998,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 24296,
+    "cache_read_input_tokens": 120187,
+    "output_tokens": 3112,
+    "output_tokens_details": { "thinking_tokens": 53 },
+    "server_tool_use": { "web_search_requests": 0, "web_fetch_requests": 0 },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 24296,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1696,
+        "cache_read_input_tokens": 37373,
+        "cache_creation_input_tokens": 3251,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 3251
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "modelUsage": {
+    "claude-sonnet-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 3112,
+      "cacheReadInputTokens": 120187,
+      "cacheCreationInputTokens": 24296,
+      "webSearchRequests": 0,
+      "costUSD": 0.14033869999999998,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 53,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 24296,
+      "canonicalModel": "claude-sonnet-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+    "spawned": 0,
+    "requested": { "background": 0, "foreground": 0, "unset": 0 },
+    "started_in_background": 0,
+    "max_depth": 0,
+    "spawned_by_subagents": 0,
+    "completed": 0,
+    "failed": 0,
+    "killed": { "parent": 0, "user": 0, "system": 0 },
+    "refused": { "depth_limit": 0, "concurrency_limit": 0, "budget": 0 },
+    "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 10,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "Il y a deux mécanismes de filtrage distincts. Côté UI, seuls le type et la sévérité sont filtrables. Le statut n'existe que comme paramètre de l'API.\n\n## Comment ça marche\n\n**Filtres de l'UI** (`apps/web/src/presentation/pages/ProjectPage.tsx`)\n- Le type et la sévérité sont des boutons à bascule (`filter-toggle`, `aria-pressed`).\n  - L'état est un `Set` par filtre, `activeTypes` et `activeSeverities` (l. 22-25). Tout est actif au départ.\n  - Les constantes `TYPE_TOGGLES` et `SEVERITY_TOGGLES` (l. 12-18) listent les boutons.\n  - `toggleType` et `toggleSeverity` (l. 56-72) ajoutent ou retirent une valeur du `Set`.\n- Le filtrage se fait côté client, dans le `useMemo` `filteredIssues` (l. 30-38).\n  - Une issue est écartée si son type est désactivé.\n  - Les `COMMENT` passent toujours ce test, car leur sévérité est `null`.\n  - Les autres doivent avoir une sévérité active.\n- `filteredIssues` alimente ensuite le compteur (`summarize`), le `FileTree` et la liste des issues du fichier sélectionné.\n- Le **statut** n'a ni bouton ni état dans l'UI.\n\n**Filtres de l'API** (`apps/api/src/app.ts`, l. 52-90)\n- `GET /issues/:projectId` accepte `type`, `severity`, `status` (valeurs répétables) et `file`.\n- Les valeurs d'enum sont validées. Une valeur inconnue renvoie `400 INVALID_QUERY`.\n- Les filtres s'appliquent ensuite avec `.filter()` sur `store.list(projectId)`.\n- Le contrat est dans `contracts/openapi.yaml` (paramètres l. 35-60).\n- L'UI n'utilise pas ces paramètres. `useIssues` charge tout, puis `ProjectPage` filtre en local.\n\n## Fichiers à toucher pour un filtre par auteur\n\nLe champ `author` existe déjà dans le contrat, dans `apps/api/src/types.ts` et dans `Issue.ts`. Il est non nul uniquement pour les `COMMENT`. Il n'y a donc pas de changement de modèle à faire. Il faut décider si le filtre porte sur l'UI seule ou aussi sur l'API.\n\n**Filtre UI seule (minimum)**\n1. `apps/web/src/presentation/pages/ProjectPage.tsx` :\n   - un état `activeAuthor` (ou un `Set`) ;\n   - la liste des auteurs, déduite de `issues` ;\n   - un contrôle dans `filter-row` (un `<select>` convient mieux que des boutons) ;\n   - une condition dans `filteredIssues`.\n   - Il faut décider du sort des issues non-`COMMENT` (`author` à `null`). Quand un auteur est choisi, elles devraient sans doute être masquées. Quand aucun auteur n'est choisi, elles restent visibles.\n2. `apps/web/src/application/use-cases/issueQueries.ts` (recommandé) : extraire `listAuthors(issues)` et peut-être `filterByAuthor`. Ce sont des fonctions pures, conformément aux règles de couches du projet.\n3. `apps/web/src/application/use-cases/issueQueries.test.ts` : tests de ces fonctions.\n4. `apps/web/src/styles.css` : style du `<select>`, si besoin.\n\n**Filtre aussi côté API (cohérent avec type, sévérité et statut)**\n\nRespecter l'ordre imposé par `CLAUDE.md` : le contrat d'abord, puis l'API, puis le web.\n1. `contracts/openapi.yaml` : ajouter un paramètre de requête `author` à `GET /issues/{projectId}`.\n2. `apps/api/src/app.ts` : lire `req.query.author` (comme `file`, c'est du texte libre, sans validation d'enum) et ajouter un `.filter()` sur `issue.author`.\n3. `apps/api/src/app.test.ts` : tests du nouveau filtre.\n4. Si l'UI passe par l'API, `apps/web/src/infrastructure/api/HttpIssuesRepository.ts`, le repository du domaine et `useIssues` devraient accepter ce paramètre. Cela change le fonctionnement actuel, où tout est chargé puis filtré côté client. Pour une liste de cette taille, le filtre côté client suffit.\n\n`npm run contract:check` n'est pas concerné, car il ne vérifie que les enums `IssueType`, `IssueSeverity` et `IssueStatus`. Il faut quand même lancer `npm test` pour la validation.",
+  "ttft_ms": 2256,
+  "type": "result",
+  "duration_ms": 21809,
+  "uuid": "ba7ae9a2-8d75-4984-9594-fc82a870d80d",
+  "ttft_stream_ms": 1455,
+  "time_to_request_ms": 463,
+  "first_content_frame_ms": 1456,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2026-12-04T11:06:53.034Z"
+}
