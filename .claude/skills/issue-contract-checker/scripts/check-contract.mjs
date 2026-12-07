@@ -37,7 +37,7 @@ const unquote = (s) => s.trim().replace(/^['"]|['"]$/g, '');
 
 /** Extracts `enum` values of components.schemas.<name> from the OpenAPI YAML (flow or block list). */
 function yamlEnum(yaml, name, file) {
-  const lines = yaml.split('\n');
+  const lines = yaml.split(/\r?\n/);
   const start = lines.findIndex((l) => new RegExp(`^\\s{4}${name}:\\s*$`).test(l));
   if (start === -1) throw new ExtractionError(`${file}: schema ${name} not found under components.schemas`);
   const indent = lines[start].match(/^\s*/)[0].length;
